@@ -78,6 +78,13 @@ summary .sm{font:13px system-ui;padding:4px 10px}
 #open small{color:var(--mut)}
 #nx{width:40px;height:40px;border-radius:50%;padding:0}
 #pp,#npp{width:48px;height:48px;border-radius:50%;padding:0;font-size:16px}
+#idle{display:none}
+body.idle #art,body.idle #mbar,body.idle #nx{display:none}
+body.idle #idle{display:grid;width:48px;height:48px;border-radius:12px;border:2px dashed var(--line);place-items:center;color:var(--mut);font-size:24px;flex:none}
+body.idle #bar{border:2px dashed var(--line);box-shadow:none;padding-bottom:10px}
+body.idle #open{cursor:default}
+body.idle #open b{color:var(--mut);font-weight:500}
+body.idle #pp{width:auto;border-radius:99px;padding:0 18px;font-size:14px}
 #mbar{height:4px;background:var(--line);border-radius:4px;margin-top:10px;overflow:hidden}
 #mbar i{display:block;height:100%;width:0;background:var(--grad)}
 dialog{border:0;border-radius:26px;background:var(--bg);color:var(--tx);padding:20px;width:min(92vw,420px);max-height:88vh;overflow:auto;box-shadow:0 20px 60px rgba(53,33,74,.45);isolation:isolate}
@@ -107,7 +114,7 @@ dialog h2{font:italic 700 20px Georgia,serif;color:var(--deep);margin:0 0 6px}
   <div id="list"></div>
 </main>
 <div id="bar"><div>
-  <div id="now"><button id="open" aria-label="Open player"><img id="art" alt=""><div><b id="tt">Nothing playing</b><small id="ta">Pick a song</small></div></button>
+  <div id="now"><button id="open" aria-label="Open player"><img id="art" alt=""><div id="idle" aria-hidden="true">&#9834;</div><div><b id="tt">Nothing playing</b><small id="ta">Pick a song to start</small></div></button>
   <button id="pp" class="pri" aria-label="Play or pause">&#9654;</button><button id="nx" aria-label="Next">&#9197;</button></div>
   <div id="mbar"><i id="mfill"></i></div>
 </div></div>
@@ -285,6 +292,8 @@ const toggle=()=>{if(!au.src)return;au.paused?au.play():au.pause()};
 function ui(){
   const t=cur;
   if(t){$('#tt').textContent=$('#ntt').textContent=t.title;$('#ta').textContent=t.artist;$('#nmore').textContent=t.artist;$('#art').src=t.art;$('#nart').src=t.big||t.art;$('#np').style.setProperty('--art','url("'+(t.big||t.art)+'")')}
+  if(!t){$('#tt').textContent='Nothing playing';$('#ta').textContent='Pick a song to start'}
+  document.body.classList.toggle('idle',!t);$('#open').disabled=!t;icon();
   $('#nheart').setAttribute('aria-pressed',!!(t&&saved.some(s=>s.id===t.id)));
   $('#shuf').setAttribute('aria-pressed',P.shuf);
   $('#rep').setAttribute('aria-pressed',P.rep>0);$('#rep').textContent=['\u21BB','\u21BB','\u21BB1'][P.rep];
@@ -292,7 +301,7 @@ function ui(){
   document.body.toggleAttribute('data-dark',P.dark);
   sv('prefs',P);
 }
-const icon=()=>{const i=au.paused?'&#9654;':'&#10074;&#10074;';$('#pp').innerHTML=$('#npp').innerHTML=i;document.body.classList.toggle('playing',!au.paused)};
+const icon=()=>{const i=au.paused?'&#9654;':'&#10074;&#10074;';$('#npp').innerHTML=i;$('#pp').innerHTML=cur?i:'&#10024; Surprise me';$('#pp').setAttribute('aria-label',cur?'Play or pause':'Play something random');document.body.classList.toggle('playing',!au.paused)};
 au.onplay=au.onpause=icon;
 au.onended=()=>{if(P.rep===2){au.currentTime=0;au.play()}else next(true)};
 au.onerror=()=>{if(au.src){toast('Track failed to load, skipping');setTimeout(()=>next(true),1200)}};
@@ -304,7 +313,8 @@ au.ontimeupdate=()=>{
 };
 $('#nprog').oninput=()=>seeking=true;
 $('#nprog').onchange=e=>{if(au.duration)au.currentTime=e.target.value/1000*au.duration;seeking=false};
-$('#pp').onclick=$('#npp').onclick=toggle;
+$('#pp').onclick=()=>cur?toggle():surprise();
+$('#npp').onclick=toggle;
 $('#nx').onclick=$('#nnx').onclick=()=>next();
 $('#npv').onclick=prev;
 $('#open').onclick=()=>$('#np').showModal();
