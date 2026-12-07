@@ -399,7 +399,7 @@ function chips(){
   ['All',...GENRES].forEach(g=>c.append(h('button',{class:'tog','aria-pressed':g==='All'?!genre:genre===g,text:g,onclick:()=>{genre=g==='All'?'':g;artistView=null;chips();load()}})));
 }
 $('#q').oninput=()=>{artistView=null;clearTimeout(timer);timer=setTimeout(load,350)};
-const POP=['ISSBROKIE','Taylor Swift','Drake','Bad Bunny','The Weeknd','Billie Eilish','Kendrick Lamar','Sabrina Carpenter','Doja Cat','Olivia Rodrigo','Travis Scott','SZA','Tyler, The Creator','Lady Gaga','Dua Lipa','Playboi Carti'];
+const POP=['ISSBROKIE','TV Girl','Taylor Swift','Drake','Bad Bunny','The Weeknd','Billie Eilish','Kendrick Lamar','Sabrina Carpenter','Doja Cat','Olivia Rodrigo','Travis Scott','SZA','Tyler, The Creator','Lady Gaga','Dua Lipa','Playboi Carti'];
 $('#pop').append(h('b',{class:'hint',text:'Popular:',style:'white-space:nowrap;font-size:13px'}),...POP.map(n=>h('button',{text:n,onclick:()=>openPopular(n)})));
 chips();ui();icon();load();
 
