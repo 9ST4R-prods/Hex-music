@@ -145,6 +145,7 @@ dialog h2{font:700 20px system-ui,sans-serif;margin:0 0 6px}
   <button class="wide" id="nclose">Close</button>
 </dialog>
 <dialog id="dlg"></dialog>
+<dialog id="yt"><h2>YouTube</h2><div id="ytb"></div><button class="wide" id="ytc">Close</button></dialog>
 <div id="toast" role="status"></div>
 <audio id="au" preload="none"></audio>
 <script>
@@ -307,7 +308,8 @@ function more(t){
     opt('Add to queue',()=>{upNext.push(t);render();toast('Added to queue')}),
     opt('Add to playlist\u2026',()=>{pickPl(t);return false}),
     ...(t.uid?[opt('More from '+t.artist,()=>{loadArtist(t);return false})]:[]),
-    ...(t.link?[opt('Copy link',()=>copy(t.link))]:[])]);
+    ...(t.link?[opt('Copy link',()=>copy(t.link))]:[]),
+    ...(t.pre?[opt('Full song on YouTube',()=>{open('https://www.youtube.com/results?search_query='+encodeURIComponent(t.artist+' '+t.title),'_blank')})]:[])]);
 }
 function pickPl(t){dlg('Add to playlist',[...pls.map((p,i)=>opt(p.name,()=>addTo(t,i))),opt('+ New playlist',()=>{const i=newPl();if(i!=null)addTo(t,i)})])}
 function showQ(){
@@ -380,8 +382,21 @@ function setMode(m){
   load();
 }
 $('#mS').onclick=()=>setMode('songs');$('#mA').onclick=()=>setMode('artists');
+function playYT(){
+  const u=prompt('Paste a YouTube or YouTube Music link');if(!u)return;
+  let v=null,l=null;
+  try{const x=new URL(u.trim());if(x.hostname==='youtu.be')v=x.pathname.slice(1);else{v=x.searchParams.get('v');l=x.searchParams.get('list')}}catch(e){}
+  if(!v&&!l){toast('That does not look like a YouTube link');return}
+  au.pause();
+  const src='https://www.youtube-nocookie.com/embed/'+(v||'videoseries')+'?autoplay=1&rel=0'+(l?'&list='+encodeURIComponent(l):'');
+  $('#ytb').innerHTML='';
+  $('#ytb').append(h('iframe',{src,allow:'autoplay; encrypted-media; picture-in-picture',allowfullscreen:'',title:'YouTube player',style:'width:100%;aspect-ratio:16/9;border:0;border-radius:8px'}));
+  $('#yt').showModal();
+}
+$('#ytc').onclick=()=>$('#yt').close();
+$('#yt').addEventListener('close',()=>{$('#ytb').innerHTML=''});
 function surprise(){const pool=fetched.length?fetched:saved;if(!pool.length){toast('Nothing to pick from yet');return}playTrack(pool[Math.random()*pool.length|0],pool)}
-$('#menu').onclick=()=>dlg('Menu',[opt('Up next ('+upNext.length+')',()=>{showQ();return false}),opt('New playlist',()=>{newPl()}),opt('Surprise me',surprise),opt('Trending: '+time.options[time.selectedIndex].text,()=>{time.selectedIndex=(time.selectedIndex+1)%3;load()}),opt(P.dark?'Light mode':'Dark mode',()=>{P.dark=!P.dark;ui()})]);
+$('#menu').onclick=()=>dlg('Menu',[opt('Up next ('+upNext.length+')',()=>{showQ();return false}),opt('New playlist',()=>{newPl()}),opt('Surprise me',surprise),opt('Play a YouTube link',()=>{playYT()}),opt('Trending: '+time.options[time.selectedIndex].text,()=>{time.selectedIndex=(time.selectedIndex+1)%3;load()}),opt(P.dark?'Light mode':'Dark mode',()=>{P.dark=!P.dark;ui()})]);
 document.addEventListener('keydown',e=>{
   if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)||e.target.closest('dialog')&&e.key===' '&&e.target.tagName==='BUTTON')return;
   const k=e.key.toLowerCase();
