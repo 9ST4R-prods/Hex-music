@@ -223,6 +223,7 @@ function groups(){
   pls.forEach((p,i)=>g.push({t:p.name,tr:p.tracks,pl:i}));
   const ids=new Set(saved.map(s=>s.id));
   g.push({t:genre?genre+' trending':'Trending',tr:fetched.filter(t=>!ids.has(t.id)),open:1,car:1});
+  g.push({t:genre?'All '+genre+' songs':'All songs',tr:fetched,open:1});
   return g;
 }
 function row(t,ctx){
