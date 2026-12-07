@@ -44,6 +44,7 @@ summary .sm{font:13px system-ui;padding:4px 10px}
 #msg{color:var(--hot);min-height:1.4em;margin:8px 0 0}
 .hint{color:var(--mut)}
 .pic{border-radius:50%!important}
+.ph{width:48px;height:48px;border-radius:50%;background:var(--ac);color:var(--ink);font-weight:700;display:grid;place-items:center;flex:none}
 #bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:2px solid var(--ac);padding:8px 16px calc(8px + env(safe-area-inset-bottom,0px))}
 #bar>div{max-width:720px;margin:auto}
 #now{display:flex;gap:12px;align-items:center}
@@ -73,6 +74,7 @@ dialog h2{font:italic 700 20px Georgia,serif;color:var(--deep);margin:0 0 6px}
 <main>
   <input id="q" type="search" placeholder="Search songs" autocomplete="off" aria-label="Search songs or artists">
   <div class="tools"><button id="mS" class="tog" aria-pressed="true">Songs</button><button id="mA" class="tog" aria-pressed="false">Artists</button><button id="bq">Up next (0)</button><button id="bn">+ Playlist</button><button id="bs">Surprise me</button></div>
+  <div id="pop" class="chips" aria-label="Popular artists"></div>
   <div id="chips" class="chips"></div>
   <div id="msg" role="status"></div>
   <div id="list"></div>
@@ -106,7 +108,7 @@ const ld=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v==null?
 const sv=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const h=(t,a={},...k)=>{const e=document.createElement(t);for(const[x,y]of Object.entries(a)){if(x.startsWith('on'))e[x]=y;else if(x==='text')e.textContent=y;else e.setAttribute(x,y)}e.append(...k);return e};
 let saved=ld('saved',[]),pls=ld('pls',[]),hist=ld('hist',[]),P={vol:.8,shuf:false,rep:0,spd:1,dark:false,...ld('prefs',{})};
-let fetched=[],artists=[],mode='songs',artistView=null,genre='',queue=[],qi=-1,upNext=[],cur=null,seeking=false,timer,sleepT,toastT;
+let itRes=[],itArtists=[],fetched=[],artists=[],mode='songs',artistView=null,genre='',queue=[],qi=-1,upNext=[],cur=null,seeking=false,timer,sleepT,toastT;
 const op={};
 const say=m=>$('#msg').textContent=m||'';
 const fmt=s=>{s=Math.max(0,s|0);return (s/60|0)+':'+String(s%60).padStart(2,'0')};
@@ -117,35 +119,57 @@ async function get(path,params){
   if(!r.ok) throw new Error('Audius error '+r.status);
   return (await r.json()).data||[];
 }
+async function it(path,params){
+  const r=await fetch('https://itunes.apple.com'+path+'?'+new URLSearchParams(params));
+  if(!r.ok) throw new Error('iTunes error '+r.status);
+  return (await r.json()).results||[];
+}
+const itSlim=r=>({id:'it'+r.trackId,title:r.trackName,artist:r.artistName,uid:r.artistId,it:1,pv:r.previewUrl,art:r.artworkUrl100||'',big:(r.artworkUrl100||'').replace('100x100','600x600'),link:r.trackViewUrl||''});
+const ok=r=>r.status==='fulfilled'?r.value:[];
 async function load(){
   const q=$('#q').value.trim();say('');
-  $('#chips').classList.toggle('hidden',!!q);$('#chips').style.display=q?'none':'flex';
+  const show=q?'none':'flex';$('#chips').style.display=show;$('#pop').style.display=show;
+  itRes=[];itArtists=[];
   try{
-    let d;
     if(q&&mode==='artists'){
-      const u=await get('/users/search',{query:q,limit:20});
-      artists=u.map(x=>({id:x.id,name:x.name,pic:(x.profile_picture&&(x.profile_picture['150x150']||x.profile_picture['480x480']))||'',followers:x.follower_count||0,tracks:x.track_count||0}));
-      fetched=[];if(!artists.length)say('No artists found. Try another name.');
-      render();return;
+      const[u,x]=await Promise.allSettled([get('/users/search',{query:q,limit:20}),it('/search',{term:q,entity:'musicArtist',limit:15})]);
+      artists=ok(u).map(x=>({id:x.id,name:x.name,pic:(x.profile_picture&&(x.profile_picture['150x150']||x.profile_picture['480x480']))||'',followers:x.follower_count||0,tracks:x.track_count||0}));
+      itArtists=ok(x).filter(a=>a.artistId).map(a=>({id:a.artistId,name:a.artistName,it:1,genre:a.primaryGenreName||'Artist'}));
+      fetched=[];
+      if(!artists.length&&!itArtists.length)say('No artists found. Try another name.');
+    }else if(q){
+      const[a,x]=await Promise.allSettled([get('/tracks/search',{query:q,limit:30}),it('/search',{term:q,entity:'song',media:'music',limit:25})]);
+      fetched=ok(a).map(slim);itRes=ok(x).filter(r=>r.previewUrl).map(itSlim);
+      if(!fetched.length&&!itRes.length)say('No songs found. Try another search.');
+    }else{
+      const p={time:$('#time').value,limit:50};if(genre)p.genre=genre;
+      fetched=(await get('/tracks/trending',p)).map(slim);
+      if(!fetched.length)say('No tracks found.');
     }
-    if(!q&&mode==='artists')say('Type an artist name to search. Trending songs are shown below.');
-    if(q) d=await get('/tracks/search',{query:q,limit:30});
-    else{const p={time:$('#time').value,limit:50};if(genre)p.genre=genre;d=await get('/tracks/trending',p)}
-    fetched=d.map(slim);
-    if(!fetched.length&&!(mode==='artists'&&!q)) say(q?'No songs found. Try another search.':'No tracks found.');
   }catch(e){fetched=[];say(e.message+'. Check your connection and try again.')}
   render();
 }
+async function openPopular(name){
+  toast('Finding '+name+'\u2026');
+  try{const r=await it('/search',{term:name,entity:'musicArtist',limit:1});
+    if(!r.length||!r[0].artistId){toast('Could not find '+name);return}
+    loadArtist({uid:r[0].artistId,artist:r[0].artistName,it:1});
+  }catch(e){toast('Could not reach iTunes')}
+}
 async function loadArtist(t){
   closeAll();
-  try{const d=await get('/users/'+t.uid+'/tracks',{limit:50});artistView={name:t.artist,tracks:d.map(slim)};render();scrollTo(0,0)}
+  try{
+    let tr;
+    if(t.it){tr=(await it('/lookup',{id:t.uid,entity:'song',limit:40})).filter(x=>x.wrapperType==='track'&&x.previewUrl).map(itSlim)}
+    else tr=(await get('/users/'+t.uid+'/tracks',{limit:50})).map(slim);
+    artistView={name:t.artist,tracks:tr};render();scrollTo(0,0)}
   catch(e){toast('Could not load that artist')}
 }
 function groups(){
   const q=$('#q').value.trim(),g=[];
   if(artistView){g.push({t:'More from '+artistView.name,tr:artistView.tracks,open:1});return g}
-  if(q&&mode==='artists'){g.push({t:'Artists',tr:[],ar:artists,open:1});return g}
-  if(q){g.push({t:'Results',tr:fetched,open:1});return g}
+  if(q&&mode==='artists'){g.push({t:'Artists',tr:[],ar:artists,open:1},{t:'Popular artists',tr:[],ar:itArtists,open:1});return g}
+  if(q){g.push({t:'Results',tr:fetched,open:1},{t:'Popular songs (30s previews)',tr:itRes,open:1});return g}
   if(hist.length)g.push({t:'Recently played',tr:hist.slice(0,10)});
   if(saved.length)g.push({t:'Saved',tr:saved,open:1});
   pls.forEach((p,i)=>g.push({t:p.name,tr:p.tracks,pl:i}));
@@ -156,16 +180,16 @@ function groups(){
 function row(t,ctx){
   return h('div',{class:'item'+(cur&&cur.id===t.id?' on':''),'data-id':t.id},
     h('button',{class:'play',onclick:()=>playTrack(t,ctx)},h('img',{src:t.art,alt:''}),
-      h('div',{style:'min-width:0;flex:1'},h('b',{text:t.title}),h('span',{text:t.artist})),
+      h('div',{style:'min-width:0;flex:1'},h('b',{text:t.title}),h('span',{text:t.artist+(t.it?' \u2022 30s preview':'')})),
       h('i',{class:'eq'},h('u'),h('u'),h('u'))),
     h('button',{class:'ic','aria-label':'Save song','aria-pressed':saved.some(s=>s.id===t.id),onclick:()=>toggleSave(t),text:'\u2665'}),
     h('button',{class:'ic','aria-label':'More options',onclick:()=>more(t),text:'\u22EF'}));
 }
 function artistRow(a){
   const n=(x,w)=>x.toLocaleString()+' '+w+(x===1?'':'s');
-  return h('div',{class:'item'},h('button',{class:'play',onclick:()=>loadArtist({uid:a.id,artist:a.name})},
-    h('img',{class:'pic',src:a.pic,alt:''}),
-    h('div',{style:'min-width:0;flex:1'},h('b',{text:a.name}),h('span',{text:n(a.followers,'follower')+' \u2022 '+n(a.tracks,'track')}))));
+  return h('div',{class:'item'},h('button',{class:'play',onclick:()=>loadArtist({uid:a.id,artist:a.name,it:a.it})},
+    a.it?h('div',{class:'ph',text:(a.name||'?')[0].toUpperCase()}):h('img',{class:'pic',src:a.pic,alt:''}),
+    h('div',{style:'min-width:0;flex:1'},h('b',{text:a.name}),h('span',{text:a.it?a.genre+' \u2022 30s previews':n(a.followers,'follower')+' \u2022 '+n(a.tracks,'track')}))));
 }
 function render(){
   const L=$('#list');L.innerHTML='';
@@ -210,7 +234,7 @@ function copy(s){navigator.clipboard&&navigator.clipboard.writeText(s).then(()=>
 
 function playTrack(t,ctx){queue=ctx&&ctx.length?ctx:[t];qi=queue.findIndex(x=>x.id===t.id);start(t)}
 function start(t){
-  cur=t;au.src=API+'/tracks/'+t.id+'/stream?'+APP;au.defaultPlaybackRate=P.spd;au.playbackRate=P.spd;
+  cur=t;au.src=t.pv||API+'/tracks/'+t.id+'/stream?'+APP;au.defaultPlaybackRate=P.spd;au.playbackRate=P.spd;
   au.play().catch(()=>toast('Could not play this track'));
   hist=[t,...hist.filter(x=>x.id!==t.id)].slice(0,20);sv('hist',hist);
   ui();render();
@@ -291,6 +315,8 @@ function chips(){
   ['All',...GENRES].forEach(g=>c.append(h('button',{class:'tog','aria-pressed':(g==='All'?!genre:genre===g),text:g,onclick:()=>{genre=g==='All'?'':g;artistView=null;chips();load()}})));
 }
 $('#q').oninput=()=>{artistView=null;clearTimeout(timer);timer=setTimeout(load,350)};
+const POP=['ISSBROKIE','Taylor Swift','Drake','Bad Bunny','The Weeknd','Billie Eilish','Kendrick Lamar','Sabrina Carpenter','Doja Cat','Olivia Rodrigo','Travis Scott','SZA','Tyler, The Creator','Lady Gaga','Dua Lipa','Playboi Carti'];
+$('#pop').append(h('b',{class:'hint',text:'Popular:',style:'white-space:nowrap;font-size:13px'}),...POP.map(n=>h('button',{text:n,onclick:()=>openPopular(n)})));
 chips();ui();icon();load();
 </script>
 </body>
