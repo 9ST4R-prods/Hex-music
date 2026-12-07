@@ -155,7 +155,7 @@ const ld=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v==null?
 const sv=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const h=(t,a={},...k)=>{const e=document.createElement(t);for(const[x,y]of Object.entries(a)){if(x.startsWith('on'))e[x]=y;else if(x==='text')e.textContent=y;else e.setAttribute(x,y)}e.append(...k);return e};
 let saved=ld('saved',[]),pls=ld('pls',[]),hist=ld('hist',[]),P={vol:.8,shuf:false,rep:0,spd:1,dark:true,...ld('prefs',{})};
-let itRes=[],itArtists=[],fetched=[],artists=[],mode='songs',artistView=null,genre='',queue=[],qi=-1,upNext=[],cur=null,seeking=false,timer,sleepT,toastT;
+let ovRes=[],ovHome=[],ovArtists=[],itRes=[],itArtists=[],fetched=[],artists=[],mode='songs',artistView=null,genre='',queue=[],qi=-1,upNext=[],cur=null,seeking=false,timer,sleepT,toastT;
 const op={};
 const say=m=>$('#msg').textContent=m||'';
 const fmt=s=>{s=Math.max(0,s|0);return (s/60|0)+':'+String(s%60).padStart(2,'0')};
@@ -172,26 +172,36 @@ async function it(path,params){
   return (await r.json()).results||[];
 }
 const itSlim=r=>({id:'it'+r.trackId,title:r.trackName,artist:r.artistName,uid:r.artistId,it:1,pv:r.previewUrl,art:r.artworkUrl100||'',big:(r.artworkUrl100||'').replace('100x100','600x600'),link:r.trackViewUrl||''});
+async function ov(params){
+  const r=await fetch('https://api.openverse.org/v1/audio/?'+new URLSearchParams({source:'jamendo',category:'music',page_size:20,...params}));
+  if(!r.ok) throw new Error('Openverse error '+r.status);
+  return (await r.json()).results||[];
+}
+const ovSlim=r=>({id:'ov'+r.id,title:r.title||'Untitled',artist:r.creator||'Unknown',uid:r.creator||'x',ov:1,pv:r.url,art:r.thumbnail||'',big:r.thumbnail||'',link:r.foreign_landing_url||''});
+const HOME_Q=['chill','pop','rock','electronic','hip hop','acoustic','jazz','indie','lofi'];
 const ok=r=>r.status==='fulfilled'?r.value:[];
 async function load(){
   const q=$('#q').value.trim();say('');
   if(!fetched.length&&!q)$('#list').innerHTML='<div class="sk"></div>'.repeat(6);
   const show=q?'none':'flex';$('#chips').style.display=show;$('#pop').style.display=show;
-  itRes=[];itArtists=[];
+  itRes=[];itArtists=[];ovRes=[];ovHome=[];ovArtists=[];
   try{
     if(q&&mode==='artists'){
-      const[u,x]=await Promise.allSettled([get('/users/search',{query:q,limit:20}),it('/search',{term:q,entity:'musicArtist',limit:15})]);
+      const[u,x,o]=await Promise.allSettled([get('/users/search',{query:q,limit:20}),it('/search',{term:q,entity:'musicArtist',limit:15}),ov({creator:q})]);
+      const cnt={};ok(o).forEach(r=>{if(r.creator)cnt[r.creator]=(cnt[r.creator]||0)+1});
+      ovArtists=Object.entries(cnt).map(([n,c])=>({id:n,name:n,ov:1,n:c}));
       artists=ok(u).map(x=>({id:x.id,name:x.name,pic:(x.profile_picture&&(x.profile_picture['150x150']||x.profile_picture['480x480']))||'',followers:x.follower_count||0,tracks:x.track_count||0}));
       itArtists=ok(x).filter(a=>a.artistId).map(a=>({id:a.artistId,name:a.artistName,it:1,genre:a.primaryGenreName||'Artist'}));
       fetched=[];
-      if(!artists.length&&!itArtists.length)say('No artists found. Try another name.');
+      if(!artists.length&&!itArtists.length&&!ovArtists.length)say('No artists found. Try another name.');
     }else if(q){
-      const[a,x]=await Promise.allSettled([get('/tracks/search',{query:q,limit:30}),it('/search',{term:q,entity:'song',media:'music',limit:25})]);
-      fetched=ok(a).map(slim);itRes=ok(x).filter(r=>r.previewUrl).map(itSlim);
-      if(!fetched.length&&!itRes.length)say('No songs found. Try another search.');
+      const[a,x,o]=await Promise.allSettled([get('/tracks/search',{query:q,limit:30}),it('/search',{term:q,entity:'song',media:'music',limit:25}),ov({q})]);
+      fetched=ok(a).map(slim);ovRes=ok(o).map(ovSlim);itRes=ok(x).filter(r=>r.previewUrl).map(itSlim);
+      if(!fetched.length&&!itRes.length&&!ovRes.length)say('No songs found. Try another search.');
     }else{
       const p={time:time.value,limit:50};if(genre)p.genre=genre;
-      fetched=(await get('/tracks/trending',p)).map(slim);
+      const hp=ov({q:genre||HOME_Q[Math.random()*HOME_Q.length|0]}).catch(()=>[]);
+      fetched=(await get('/tracks/trending',p)).map(slim);ovHome=(await hp).map(ovSlim);
       if(!fetched.length)say('No tracks found.');
     }
   }catch(e){fetched=[];say(e.message+'. Check your connection and try again.')}
@@ -208,7 +218,8 @@ async function loadArtist(t){
   closeAll();
   try{
     let tr;
-    if(t.it){tr=(await it('/lookup',{id:t.uid,entity:'song',limit:40})).filter(x=>x.wrapperType==='track'&&x.previewUrl).map(itSlim)}
+    if(t.ov){const d=await ov({creator:t.artist,page_size:20});const e=d.filter(r=>(r.creator||'').toLowerCase()===t.artist.toLowerCase());tr=(e.length?e:d).map(ovSlim)}
+    else if(t.it){tr=(await it('/lookup',{id:t.uid,entity:'song',limit:40})).filter(x=>x.wrapperType==='track'&&x.previewUrl).map(itSlim)}
     else tr=(await get('/users/'+t.uid+'/tracks',{limit:50})).map(slim);
     artistView={name:t.artist,tracks:tr};render();scrollTo(0,0)}
   catch(e){toast('Could not load that artist')}
@@ -216,13 +227,14 @@ async function loadArtist(t){
 function groups(){
   const q=$('#q').value.trim(),g=[];
   if(artistView){g.push({t:'More from '+artistView.name,tr:artistView.tracks,open:1});return g}
-  if(q&&mode==='artists'){g.push({t:'Artists',tr:[],ar:artists,open:1},{t:'Popular artists',tr:[],ar:itArtists,open:1});return g}
-  if(q){g.push({t:'Results',tr:fetched,open:1},{t:'Popular songs (30s previews)',tr:itRes,open:1});return g}
+  if(q&&mode==='artists'){g.push({t:'Artists',tr:[],ar:artists,open:1},{t:'More artists (full songs)',tr:[],ar:ovArtists,open:1},{t:'Popular artists',tr:[],ar:itArtists,open:1});return g}
+  if(q){g.push({t:'Results',tr:fetched,open:1},{t:'More full songs',tr:ovRes,open:1},{t:'Popular songs (30s previews)',tr:itRes,open:1});return g}
   if(hist.length)g.push({t:'Recently played',tr:hist.slice(0,10),car:1});
   if(saved.length)g.push({t:'Saved',tr:saved,open:1});
   pls.forEach((p,i)=>g.push({t:p.name,tr:p.tracks,pl:i}));
   const ids=new Set(saved.map(s=>s.id));
   g.push({t:genre?genre+' trending':'Trending',tr:fetched.filter(t=>!ids.has(t.id)),open:1,car:1});
+  g.push({t:'More artists, full songs',tr:ovHome,open:1,car:1});
   g.push({t:genre?'All '+genre+' songs':'All songs',tr:fetched,open:1});
   return g;
 }
@@ -240,9 +252,9 @@ function card(t,ctx){
 }
 function artistRow(a){
   const n=(x,w)=>x.toLocaleString()+' '+w+(x===1?'':'s');
-  return h('div',{class:'item'},h('button',{class:'play',onclick:()=>loadArtist({uid:a.id,artist:a.name,it:a.it})},
-    a.it?h('div',{class:'ph',text:(a.name||'?')[0].toUpperCase()}):h('img',{class:'pic',src:a.pic,alt:''}),
-    h('div',{style:'min-width:0;flex:1'},h('b',{text:a.name}),h('span',{text:a.it?a.genre+' \u2022 30s previews':n(a.followers,'follower')+' \u2022 '+n(a.tracks,'track')}))));
+  return h('div',{class:'item'},h('button',{class:'play',onclick:()=>loadArtist({uid:a.id,artist:a.name,it:a.it,ov:a.ov})},
+    a.it||a.ov?h('div',{class:'ph',text:(a.name||'?')[0].toUpperCase()}):h('img',{class:'pic',src:a.pic,alt:''}),
+    h('div',{style:'min-width:0;flex:1'},h('b',{text:a.name}),h('span',{text:a.ov?a.n+(a.n===1?' song':' songs')+' \u2022 full length':a.it?a.genre+' \u2022 30s previews':n(a.followers,'follower')+' \u2022 '+n(a.tracks,'track')}))));
 }
 function render(){
   const L=$('#list');L.innerHTML='';
